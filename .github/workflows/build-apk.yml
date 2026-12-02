@@ -30,7 +30,7 @@ jobs:
             pkg-config zlib1g-dev libncurses-dev cmake libffi-dev libssl-dev libltdl-dev
 
       - name: Instalar buildozer
-        run: pip install --upgrade buildozer "cython==3.0.11" setuptools
+        run: pip install "buildozer==1.5.0" "cython==3.0.11" setuptools
 
       - name: Testes da lógica
         run: |

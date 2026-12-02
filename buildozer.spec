@@ -20,6 +20,10 @@ android.api = 34
 android.minapi = 24
 android.archs = arm64-v8a
 android.accept_sdk_license = True
+android.ndk = 25b
+# Versão estável do python-for-android (Python 3.11). A de 2026 usa Python
+# 3.14 e quebra ao instalar o charset_normalizer.
+p4a.branch = v2024.01.21
 # Mantém a tela ligada durante a medição.
 android.wakelock = True
 
