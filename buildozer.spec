@@ -7,7 +7,10 @@ source.include_exts = py,kv,png
 source.exclude_dirs = tests,bin,docs,.github,.buildozer
 version = 1.0
 
-requirements = python3,kivy==2.3.1,pyjnius,android
+# filetype: o Kivy 2.3.1 importa esse módulo ao iniciar, mas a receita do Kivy
+# no p4a v2024.01.21 (fixado abaixo) não o inclui. Sem ele o app fecha ao abrir
+# com "ModuleNotFoundError: No module named 'filetype'".
+requirements = python3,kivy==2.3.1,pyjnius,android,filetype==1.2.0
 
 orientation = portrait
 fullscreen = 0
