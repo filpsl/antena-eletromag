@@ -1,0 +1,294 @@
+"""Medidor de Sinal Wi-Fi — apoio ao levantamento do diagrama de radiação.
+
+Mostra o RSSI (dBm) de uma rede Wi-Fi, apita mais rápido/agudo quanto mais
+forte o sinal e permite ajustar o intervalo de leitura de 0,2 s a 2 s.
+"""
+import time
+
+from kivy.app import App
+from kivy.clock import Clock
+from kivy.lang import Builder
+from kivy.properties import (BooleanProperty, ListProperty, NumericProperty,
+                             StringProperty)
+
+from beeper import Beeper
+from logic import Stats, beep_interval, quality, tone_level, trend
+from wifi_reader import WifiReader
+
+PLACEHOLDER = "Escolha a rede"
+
+KV = """
+#:import dp kivy.metrics.dp
+
+<Linha@BoxLayout>:
+    size_hint_y: None
+    height: dp(48)
+    spacing: dp(8)
+
+BoxLayout:
+    orientation: "vertical"
+    padding: dp(16)
+    spacing: dp(8)
+    canvas.before:
+        Color:
+            rgba: 0.08, 0.09, 0.11, 1
+        Rectangle:
+            pos: self.pos
+            size: self.size
+
+    Label:
+        text: "Medidor de Sinal Wi-Fi"
+        font_size: "22sp"
+        bold: True
+        size_hint_y: None
+        height: dp(40)
+
+    Linha:
+        ToggleButton:
+            text: "Rede conectada"
+            group: "modo"
+            allow_no_selection: False
+            state: "down" if app.mode == "conectado" else "normal"
+            on_press: app.set_mode("conectado")
+        ToggleButton:
+            text: "Scan (por nome)"
+            group: "modo"
+            allow_no_selection: False
+            state: "down" if app.mode == "scan" else "normal"
+            on_press: app.set_mode("scan")
+
+    Linha:
+        disabled: app.mode != "scan"
+        opacity: 1 if app.mode == "scan" else 0.3
+        Spinner:
+            text: app.target_ssid or "%s"
+            values: app.ssid_list
+            on_text: app.set_target(self.text)
+        Button:
+            text: "Atualizar lista"
+            size_hint_x: 0.45
+            on_press: app.refresh_ssids()
+
+    BoxLayout:
+        orientation: "vertical"
+        size_hint_y: None
+        height: dp(150)
+        Label:
+            text: app.rssi_text
+            font_size: "70sp"
+            bold: True
+            color: app.rssi_color
+        Label:
+            text: app.trend_text
+            font_size: "18sp"
+            size_hint_y: None
+            height: dp(26)
+
+    ProgressBar:
+        max: 100
+        value: app.quality_pct
+        size_hint_y: None
+        height: dp(24)
+
+    Label:
+        text: app.info_text
+        font_size: "14sp"
+        halign: "center"
+        valign: "middle"
+        text_size: self.width, None
+        size_hint_y: None
+        height: dp(48)
+
+    Linha:
+        Label:
+            text: app.stats_text
+            font_size: "13sp"
+        Button:
+            text: "Zerar"
+            size_hint_x: 0.25
+            on_press: app.reset_stats()
+
+    Label:
+        text: "Intervalo de leitura: %%.1f s" %% app.interval
+        size_hint_y: None
+        height: dp(26)
+    Slider:
+        min: 0.2
+        max: 2.0
+        step: 0.1
+        value: app.interval
+        on_value: app.set_interval(self.value)
+        size_hint_y: None
+        height: dp(40)
+
+    Linha:
+        Label:
+            text: "Som (mais rápido e agudo com sinal forte)"
+            font_size: "14sp"
+            text_size: self.width, None
+            halign: "left"
+        Switch:
+            active: app.sound_on
+            on_active: app.sound_on = self.active
+            size_hint_x: 0.3
+
+    Label:
+        text: app.status_text
+        font_size: "13sp"
+        color: 1, 0.75, 0.3, 1
+        text_size: self.width, None
+        halign: "center"
+        valign: "top"
+""" % PLACEHOLDER
+
+
+class MedidorApp(App):
+    mode = StringProperty("conectado")
+    target_ssid = StringProperty("")
+    ssid_list = ListProperty([])
+    interval = NumericProperty(0.5)
+    sound_on = BooleanProperty(True)
+
+    rssi_text = StringProperty("--")
+    rssi_color = ListProperty([1, 1, 1, 1])
+    trend_text = StringProperty("")
+    quality_pct = NumericProperty(0)
+    info_text = StringProperty("")
+    stats_text = StringProperty("")
+    status_text = StringProperty("")
+
+    def build(self):
+        self.title = "Medidor Wi-Fi"
+        self.reader = WifiReader()
+        self.beeper = Beeper()
+        self.stats = Stats()
+        self.current_rssi = None
+        self._prev_rssi = None
+        self._last_beep = 0.0
+        self._read_event = None
+        return Builder.load_string(KV)
+
+    def on_start(self):
+        self.reader.request_permissions()
+        self.reset_stats()
+        self._reschedule()
+        Clock.schedule_interval(self._beep_tick, 0.03)
+
+    def on_pause(self):
+        return True   # continua rodando se a tela apagar/trocar de app
+
+    def on_stop(self):
+        self.beeper.release()
+
+    # ----------------------------------------------------------- controles
+    def set_mode(self, mode):
+        if mode == self.mode:
+            return
+        self.mode = mode
+        self._clear_reading()
+        self.reset_stats()
+        if mode == "scan":
+            self.refresh_ssids()
+        self._read()
+
+    def set_target(self, text):
+        if text == PLACEHOLDER or text == self.target_ssid:
+            return
+        self.target_ssid = text
+        self._clear_reading()
+        self.reset_stats()
+        self._read()
+
+    def refresh_ssids(self):
+        self.reader.request_scan()
+        # Os resultados chegam em ~2-4 s; atualiza a lista agora e de novo depois.
+        self._update_ssid_list()
+        Clock.schedule_once(lambda dt: self._update_ssid_list(), 4)
+
+    def _update_ssid_list(self):
+        try:
+            self.ssid_list = self.reader.visible_ssids()
+        except Exception as exc:
+            self.status_text = f"Erro ao listar redes: {exc}"
+            return
+        if not self.ssid_list:
+            self.status_text = ("Nenhuma rede encontrada ainda. Confira se a "
+                                "Localização está ligada e se o app tem "
+                                "permissão, e toque em 'Atualizar lista'.")
+        elif not self.target_ssid:
+            atual = self.reader.connected_ssid()
+            if atual in self.ssid_list:
+                self.set_target(atual)
+
+    def set_interval(self, value):
+        value = round(value, 1)
+        if value == self.interval and self._read_event is not None:
+            return
+        self.interval = value
+        self._reschedule()
+
+    def reset_stats(self):
+        self.stats.reset()
+        self.stats_text = self.stats.text()
+
+    # ------------------------------------------------------------- leitura
+    def _reschedule(self):
+        if self._read_event is not None:
+            self._read_event.cancel()
+        self._read_event = Clock.schedule_interval(
+            lambda dt: self._read(), self.interval)
+
+    def _read(self):
+        try:
+            if self.mode == "conectado":
+                reading = self.reader.read_connected()
+            else:
+                reading = self.reader.read_scan(self.target_ssid)
+        except Exception as exc:
+            self._clear_reading()
+            self.status_text = f"Erro ao ler o Wi-Fi: {exc}"
+            return
+        self._show(reading)
+
+    def _clear_reading(self):
+        self.current_rssi = None
+        self._prev_rssi = None
+        self.rssi_text = "--"
+        self.rssi_color = [1, 1, 1, 1]
+        self.quality_pct = 0
+        self.trend_text = ""
+        self.info_text = ""
+
+    def _show(self, reading):
+        self.status_text = reading.message
+        if reading.rssi is None:
+            self._clear_reading()
+            return
+        rssi = reading.rssi
+        self.current_rssi = rssi
+        self.trend_text = trend(self._prev_rssi, rssi)
+        self._prev_rssi = rssi
+        self.stats.add(rssi)
+        self.stats_text = self.stats.text()
+
+        q = quality(rssi)
+        self.rssi_text = f"{rssi} dBm"
+        self.quality_pct = q * 100
+        self.rssi_color = [min(1, 2 * (1 - q)), min(1, 2 * q), 0.25, 1]
+
+        info = f"Rede: {reading.ssid}\nBSSID: {reading.bssid}"
+        if reading.age_s is not None:
+            info += f"   |   leitura de {reading.age_s:.1f} s atrás"
+        self.info_text = info
+
+    def _beep_tick(self, dt):
+        if not self.sound_on or self.current_rssi is None:
+            return
+        now = time.monotonic()
+        if now - self._last_beep >= beep_interval(self.current_rssi):
+            self._last_beep = now
+            self.beeper.beep(tone_level(self.current_rssi, self.beeper.levels))
+
+
+if __name__ == "__main__":
+    MedidorApp().run()

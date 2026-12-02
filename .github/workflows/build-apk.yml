@@ -1,0 +1,62 @@
+name: Gerar APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Dependências do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip autoconf automake libtool \
+            pkg-config zlib1g-dev libncurses-dev cmake libffi-dev libssl-dev
+
+      - name: Instalar buildozer
+        run: pip install --upgrade buildozer "cython==3.0.11" setuptools
+
+      - name: Testes da lógica
+        run: |
+          pip install pytest
+          python -m pytest -q tests
+
+      - name: Cache do SDK/NDK
+        uses: actions/cache@v4
+        with:
+          path: ~/.buildozer
+          key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+
+      - name: Compilar APK (demora ~20 min na 1ª vez)
+        run: yes | buildozer -v android debug
+
+      - name: Guardar APK como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: medidor-wifi-apk
+          path: bin/*.apk
+
+      - name: Publicar na release "latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest bin/*.apk \
+            --title "Medidor Wi-Fi (último build)" \
+            --notes "Build automático do commit ${GITHUB_SHA::7}. Baixe o .apk no celular e instale."

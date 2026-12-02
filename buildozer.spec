@@ -1,0 +1,28 @@
+[app]
+title = Medidor Wi-Fi
+package.name = medidorwifi
+package.domain = org.filpsl
+source.dir = .
+source.include_exts = py,kv,png
+source.exclude_dirs = tests,bin,docs,.github,.buildozer
+version = 1.0
+
+requirements = python3,kivy==2.3.1,pyjnius,android
+
+orientation = portrait
+fullscreen = 0
+
+# Wi-Fi: ler estado e pedir scans. Localização/dispositivos próximos:
+# exigidas pelo Android para ver SSIDs e resultados de scan.
+android.permissions = ACCESS_WIFI_STATE,CHANGE_WIFI_STATE,ACCESS_FINE_LOCATION,ACCESS_COARSE_LOCATION,NEARBY_WIFI_DEVICES
+
+android.api = 34
+android.minapi = 24
+android.archs = arm64-v8a
+android.accept_sdk_license = True
+# Mantém a tela ligada durante a medição.
+android.wakelock = True
+
+[buildozer]
+log_level = 2
+warn_on_root = 0
