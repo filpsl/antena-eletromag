@@ -61,12 +61,16 @@ class WifiReader:
         self._throttled = False
         self._t0 = time.monotonic()
         if IS_ANDROID:
-            from jnius import autoclass
+            from jnius import autoclass, cast
             activity = autoclass("org.kivy.android.PythonActivity").mActivity
             Context = autoclass("android.content.Context")
             self._clock = autoclass("android.os.SystemClock")
-            self._wifi = activity.getApplicationContext().getSystemService(
-                Context.WIFI_SERVICE)
+            # getSystemService devolve um Object genérico: o cast é necessário
+            # para o pyjnius enxergar os métodos do WifiManager.
+            self._wifi = cast(
+                "android.net.wifi.WifiManager",
+                activity.getApplicationContext().getSystemService(
+                    Context.WIFI_SERVICE))
 
     # ------------------------------------------------------------ permissões
     def request_permissions(self) -> None:

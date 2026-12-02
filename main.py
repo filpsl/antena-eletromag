@@ -4,16 +4,19 @@ Mostra o RSSI (dBm) de uma rede Wi-Fi, apita mais rápido/agudo quanto mais
 forte o sinal e permite ajustar o intervalo de leitura de 0,2 s a 2 s.
 """
 import time
+import traceback
 
 from kivy.app import App
+from kivy.base import ExceptionHandler, ExceptionManager
 from kivy.clock import Clock
 from kivy.lang import Builder
 from kivy.properties import (BooleanProperty, ListProperty, NumericProperty,
                              StringProperty)
+from kivy.uix.label import Label
+from kivy.uix.popup import Popup
+from kivy.uix.scrollview import ScrollView
 
-from beeper import Beeper
 from logic import Stats, beep_interval, quality, tone_level, trend
-from wifi_reader import WifiReader
 
 PLACEHOLDER = "Escolha a rede"
 
@@ -142,6 +145,30 @@ BoxLayout:
 """ % PLACEHOLDER
 
 
+def _error_view(text):
+    label = Label(text=text, font_size="12sp", halign="left", valign="top",
+                  size_hint_y=None, color=(1, 0.8, 0.8, 1))
+    label.bind(width=lambda l, w: setattr(l, "text_size", (w, None)),
+               texture_size=lambda l, ts: setattr(l, "height", ts[1]))
+    view = ScrollView()
+    view.add_widget(label)
+    return view
+
+
+class _MostraErro(ExceptionHandler):
+    """Erros durante o uso (em callbacks) viram popup em vez de crash."""
+
+    def handle_exception(self, exc):
+        app = App.get_running_app()
+        if app is None:
+            return ExceptionManager.RAISE
+        app.show_error(traceback.format_exc())
+        return ExceptionManager.PASS
+
+
+ExceptionManager.add_handler(_MostraErro())
+
+
 class MedidorApp(App):
     mode = StringProperty("conectado")
     target_ssid = StringProperty("")
@@ -159,26 +186,52 @@ class MedidorApp(App):
 
     def build(self):
         self.title = "Medidor Wi-Fi"
-        self.reader = WifiReader()
-        self.beeper = Beeper()
-        self.stats = Stats()
+        self._error_shown = False
+        self._ok = False
         self.current_rssi = None
         self._prev_rssi = None
         self._last_beep = 0.0
         self._read_event = None
-        return Builder.load_string(KV)
+        try:
+            # Imports aqui dentro: se algo do Android falhar, o erro aparece
+            # na tela em vez de o app fechar sozinho.
+            from beeper import Beeper
+            from wifi_reader import WifiReader
+            self.stats = Stats()
+            self.reader = WifiReader()
+            self.beeper = Beeper()
+            root = Builder.load_string(KV)
+        except Exception:
+            return _error_view("ERRO AO INICIAR (tire um print e mande "
+                               "para o Claude):\n\n" + traceback.format_exc())
+        self._ok = True
+        return root
 
     def on_start(self):
-        self.reader.request_permissions()
-        self.reset_stats()
-        self._reschedule()
-        Clock.schedule_interval(self._beep_tick, 0.03)
+        if not self._ok:
+            return
+        try:
+            self.reader.request_permissions()
+            self.reset_stats()
+            self._reschedule()
+            Clock.schedule_interval(self._beep_tick, 0.03)
+        except Exception:
+            self.show_error(traceback.format_exc())
+
+    def show_error(self, text):
+        """Mostra o traceback num popup (só o primeiro erro, para não travar)."""
+        if self._error_shown:
+            return
+        self._error_shown = True
+        Popup(title="Erro (tire um print e mande para o Claude)",
+              content=_error_view(text), size_hint=(0.95, 0.9)).open()
 
     def on_pause(self):
         return True   # continua rodando se a tela apagar/trocar de app
 
     def on_stop(self):
-        self.beeper.release()
+        if self._ok:
+            self.beeper.release()
 
     # ----------------------------------------------------------- controles
     def set_mode(self, mode):
