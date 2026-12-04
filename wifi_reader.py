@@ -60,6 +60,7 @@ class WifiReader:
         self._last_scan_request = 0.0
         self._throttled = False
         self._t0 = time.monotonic()
+        self.sim_angle = None   # no PC: função que devolve o ângulo simulado
         if IS_ANDROID:
             from jnius import autoclass, cast
             activity = autoclass("org.kivy.android.PythonActivity").mActivity
@@ -151,6 +152,12 @@ class WifiReader:
     # -------------------------------------------------------------- simulador
     def _fake(self, ssid: str, age: float | None = None) -> Reading:
         t = time.monotonic() - self._t0
-        rssi = int(-60 + 22 * math.sin(t / 3) + random.uniform(-2, 2))
+        ang = self.sim_angle() if self.sim_angle else None
+        if ang is None:
+            rssi = int(-60 + 22 * math.sin(t / 3) + random.uniform(-2, 2))
+        else:
+            # Antena diretiva simulada: lóbulo principal em 90°.
+            rssi = int(-62 + 20 * math.cos(math.radians(ang - 90))
+                       + random.uniform(-1.5, 1.5))
         return Reading(rssi, ssid, "00:11:22:33:44:55", age,
                        "Modo simulado: rodando fora do Android.")

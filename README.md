@@ -8,9 +8,9 @@ App Android para medir a intensidade do sinal Wi-Fi (RSSI, em dBm). Foi feito pa
 - Mostra mínimo, média e máximo das leituras, com um botão "Zerar" para recomeçar.
 - Deixa a tela ligada enquanto o app estiver aberto.
 
-| Rede conectada | Scan por nome |
+| Medidor | Diagrama de radiação (simulado no PC) |
 |---|---|
-| ![](docs/tela-conectado.png) | ![](docs/tela-scan.png) |
+| ![](docs/tela-conectado.png) | ![](docs/tela-diagrama.png) |
 
 ## Os dois modos
 
@@ -31,11 +31,19 @@ App Android para medir a intensidade do sinal Wi-Fi (RSSI, em dBm). Foi feito pa
 2. Abra o arquivo. Se aparecer um aviso, permita "instalar apps desta fonte".
 3. Na primeira vez que abrir o app, **aceite a permissão de Localização / Dispositivos próximos**. O Android exige essa permissão para mostrar o nome das redes e os resultados de scan. A **Localização do celular também precisa estar ligada** para o modo Scan funcionar.
 
-## Medir o diagrama de radiação
+## Diagrama de radiação (aba "Diagrama de radiação")
 
-1. Deixe o celular parado a uma distância fixa da antena.
-2. Gire a antena em passos de, por exemplo, 15°. Em cada ângulo, toque em **Zerar**, espere alguns segundos e anote a **média**.
-3. Plote os pares (ângulo, dBm) em coordenadas polares.
+Gráfico polar ao vivo: o **ângulo** vem do sensor de rotação do celular (giroscópio) e o **raio** é o RSSI (centro = -90 dBm, borda = -30 dBm). A bolinha vermelha mostra a medição atual e gira junto com o celular; cada leitura gravada vira um ponto azul. O círculo amarelo marca o pico.
+
+1. Aponte o celular para a direção que deve ser 0° e toque em **Zerar ângulo**. Isso também limpa o diagrama.
+2. Toque em **Gravar** e gire o celular **devagar** (uma volta em uns 30 a 60 s), mantendo-o sempre na mesma posição: deitado, ou sempre em pé.
+3. As leituras são agrupadas em fatias de 5°, e cada fatia mostra a média. Dar mais de uma volta melhora a média.
+4. **Salvar CSV** gera `Download/diagrama_<data>.csv` com as colunas ângulo, RSSI médio (dBm), RSSI normalizado (dB, 0 no pico) e nº de leituras. **Salvar imagem** gera um PNG do gráfico na mesma pasta.
+
+Dicas:
+- Use o modo **Rede conectada** com intervalo de 0,2 a 0,5 s. No modo Scan as leituras demoram segundos e saem atrasadas em relação ao ângulo.
+- O giroscópio não sabe onde fica o norte e pode "derivar" alguns graus depois de vários minutos. Se isso acontecer, zere o ângulo de novo antes de cada medição.
+- O corpo de quem segura o celular atenua o sinal. Para medir com mais precisão, apoie o celular numa base giratória ou num banquinho de girar.
 
 ## Como o APK é gerado
 
@@ -54,7 +62,10 @@ Você pode disparar o build manualmente em **Actions → Gerar APK → Run workf
 | `main.py` | Interface (Kivy) e loops de leitura e de bipe |
 | `wifi_reader.py` | Acesso ao `WifiManager` do Android via pyjnius, mais um simulador para rodar no PC |
 | `beeper.py` | Bipes com o `ToneGenerator` do Android |
-| `logic.py` | Funções puras: conversão dBm → qualidade, intervalo do bipe, estatísticas |
+| `logic.py` | Funções puras: conversão dBm → qualidade, intervalo do bipe, estatísticas, ângulo a partir do quatérnio, fatias do diagrama |
+| `orientation.py` | Sensor de rotação do Android (giroscópio) via pyjnius |
+| `polar_plot.py` | Gráfico polar desenhado no canvas do Kivy |
+| `exporter.py` | Salva CSV/PNG na pasta Download (MediaStore) |
 | `buildozer.spec` | Configuração do APK (permissões, versão do Android) |
 
 Para rodar no PC (com sinal simulado): `pip install kivy && python main.py`.
